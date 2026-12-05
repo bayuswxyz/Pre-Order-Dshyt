@@ -67,7 +67,7 @@ export function CheckoutPanel({
               Pre-Order Terkirim
             </h2>
             <p className="mt-1 text-sm text-[#5E544E]">
-              Yeay! Pre-order berhasil dikirim dan tercatat otomatis di Google Sheets.
+              Yeay! Pre-order berhasil dikirim dan langsung tercatat di sistem kami.
             </p>
           </div>
         </div>
@@ -427,7 +427,7 @@ export function CheckoutPanel({
               <div className="min-w-0">
                 <p className="text-sm font-semibold leading-tight text-[#1A1614]">QR / QRIS</p>
                 <p className="mt-0.5 text-[11px] leading-snug text-[#786D65]">
-                  Via chat admin WA
+                  Saat pesanan siap saji
                 </p>
               </div>
             </button>
@@ -438,7 +438,7 @@ export function CheckoutPanel({
             className="mt-2 rounded-lg border border-[#E7E2DA] bg-[#FAF8F5] px-3.5 py-2 text-xs leading-relaxed text-[#5E544E]"
           >
             {form.metodePembayaran === 'QR'
-              ? 'Admin akan mengirim kode QRIS lewat chat WhatsApp setelah pesanan masuk.'
+              ? 'Pembayaran QRIS otomatis akan ditunjukkan kasir/admin saat pesanan Anda siap.'
               : 'Siapkan uang tunai saat pesanan diantar atau diambil di tempat.'}
           </p>
         </div>

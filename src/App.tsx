@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { lazy, Suspense, type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, FolderOpen, Search, ShoppingBag, X } from 'lucide-react';
 import {
   MENU_CATEGORIES,
@@ -25,6 +25,7 @@ import {
 } from './utils/order';
 import { generateOrderReference } from './utils/payment';
 import { playTransactionSuccessSound, unlockAudioContext } from './utils/sound';
+import { isSupabaseConfigured, submitOrderToSupabase } from './utils/supabaseOrders';
 import { MenuCard } from './components/MenuCard';
 import { CheckoutPanel } from './components/CheckoutPanel';
 import { OrderConfirmationModal } from './components/OrderConfirmationModal';
@@ -32,6 +33,12 @@ import { OrderSuccessModal } from './components/OrderSuccessModal';
 import { CustomizeMenuModal } from './components/CustomizeMenuModal';
 import { DriveProofsModal } from './components/DriveProofsModal';
 import heroBannerImg from './assets/images/kopi_dshyt_banner_1794658694371.jpg';
+
+const AdminApp = lazy(() => import('./admin/AdminApp'));
+
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
 
 const INITIAL_FORM: OrderFormInput = {
   nama: '',
@@ -43,6 +50,9 @@ const INITIAL_FORM: OrderFormInput = {
 };
 
 export default function App() {
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
   const [cart, setCart] = useState<CartState>({});
   const [activeCategory, setActiveCategory] = useState<MenuCategory>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,20 +155,24 @@ export default function App() {
     const audioCtx = unlockAudioContext();
 
     try {
-      const response = await fetch(ORDER_SCRIPT_URL, {
-        method: 'POST',
-        body: JSON.stringify(buildOrderRequestBody(pendingOrder)),
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      });
+      if (isSupabaseConfigured()) {
+        await submitOrderToSupabase(pendingOrder);
+      } else {
+        const response = await fetch(ORDER_SCRIPT_URL, {
+          method: 'POST',
+          body: JSON.stringify(buildOrderRequestBody(pendingOrder)),
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
 
-      const responseText = await response.text().catch(() => '');
-      const scriptResult = parseOrderScriptResponse(responseText);
-      if (!scriptResult.ok) {
-        throw new Error(scriptResult.message || 'Database error');
+        const responseText = await response.text().catch(() => '');
+        const scriptResult = parseOrderScriptResponse(responseText);
+        if (!scriptResult.ok) {
+          throw new Error(scriptResult.message || 'Database error');
+        }
       }
 
       playTransactionSuccessSound(audioCtx);
@@ -169,7 +183,11 @@ export default function App() {
       setForm(INITIAL_FORM);
       setDraftReference(generateOrderReference());
     } catch (error) {
-      setSubmitError(formatOrderSubmitError(error, pendingOrder.metodePembayaran));
+      if (isSupabaseConfigured() && error instanceof Error) {
+        setSubmitError(error.message);
+      } else {
+        setSubmitError(formatOrderSubmitError(error, pendingOrder.metodePembayaran));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -183,11 +201,42 @@ export default function App() {
     setDraftReference(generateOrderReference());
   }
 
+  useEffect(() => {
+    function handlePopState() {
+      setPathname(window.location.pathname);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  function navigateTo(nextPath: string) {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+      setPathname(nextPath);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }
+
   function scrollToSection(id: string) {
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  }
+
+  if (isAdminPath(pathname)) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center text-sm text-[#5E544E]">
+            Memuat panel admin Kopi D&apos;SHYT...
+          </div>
+        }
+      >
+        <AdminApp onNavigateToStorefront={() => navigateTo('/')} />
+      </Suspense>
+    );
   }
 
   return (
@@ -474,7 +523,19 @@ export default function App() {
           <p className="font-medium text-[#5E544E]">
             Kopi D&apos;SHYT — Ngopi Lah nak, Nanti sakit 😂
           </p>
-          <p>Pre-order harian untuk pengantaran area kampus &amp; kos sekitar.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <p>Pre-order harian untuk pengantaran area kampus &amp; kos sekitar.</p>
+            <a
+              href="/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateTo('/admin');
+              }}
+              className="font-semibold text-[#5E544E] underline underline-offset-4 hover:text-[#C2410C]"
+            >
+              Panel Admin
+            </a>
+          </div>
         </div>
       </footer>
 
