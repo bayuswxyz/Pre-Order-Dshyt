@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { IncomingMessage } from 'node:http';
 import {
+  buildSandboxSimulatePayload,
   buildTemanQrisCreatePayload,
   extractWebhookEventData,
   isSandboxApiKey,
@@ -91,9 +92,13 @@ async function verifyAdminBearerRequest(req: IncomingMessage): Promise<
   | { ok: true; adminClient: SupabaseClient; email: string }
   | { ok: false; status: number; error: string }
 > {
+  const customTokenHeader = req.headers['x-supabase-token'];
+  const customToken = Array.isArray(customTokenHeader)
+    ? String(customTokenHeader[0] || '').trim()
+    : String(customTokenHeader || '').trim();
   const authHeader = String(req.headers.authorization || '').trim();
   const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-  const accessToken = match?.[1]?.trim() || '';
+  const accessToken = customToken || match?.[1]?.trim() || '';
   if (!accessToken) {
     return {
       ok: false,
@@ -295,7 +300,9 @@ export async function handleCreateTemanQrisPayment(
     const response = await fetch(`${baseUrl}/api/payment-gateway/payments`, {
       method: 'POST',
       headers: {
+        Accept: 'application/json',
         'Content-Type': 'application/json',
+        'User-Agent': 'KopiDSHYT-POS/1.0',
         'X-API-Key': apiKey,
         'Idempotency-Key': `kopidshyt-${orderId}-${amount}`,
       },
@@ -307,19 +314,56 @@ export async function handleCreateTemanQrisPayment(
     try {
       parsed = JSON.parse(responseText) as Record<string, unknown>;
     } catch {
-      parsed = { message: responseText };
+      const trimmed = responseText.trim();
+      const isHtml = /<!doctype|<html/i.test(trimmed);
+      parsed = {
+        message: isHtml
+          ? `Server TemanQRIS menolak permintaan dengan halaman HTML (HTTP ${response.status})`
+          : trimmed,
+      };
     }
 
     if (!response.ok) {
+      const existingCheck = await fetchTemanQrisPaymentStatus(baseUrl, apiKey, orderId);
+      if (existingCheck.paid) {
+        await markOrderPaidInDatabase(
+          orderId,
+          createServiceRoleClient() ?? auth.adminClient
+        );
+        return {
+          status: 200,
+          body: {
+            configured: true,
+            alreadyPaid: true,
+            payment: null,
+          },
+        };
+      }
+
       const apiErr =
-        typeof parsed.error === 'string'
-          ? parsed.error
-          : typeof parsed.message === 'string'
-            ? parsed.message
+        typeof parsed.error === 'string' && parsed.error.trim()
+          ? parsed.error.trim()
+          : typeof parsed.message === 'string' && parsed.message.trim()
+            ? parsed.message.trim()
             : `TemanQRIS merespons HTTP ${response.status}`;
       return {
         status: response.status >= 400 && response.status < 500 ? response.status : 502,
         body: { error: `Gagal membuat QR TemanQRIS: ${apiErr}` },
+      };
+    }
+
+    if (isTemanQrisPaidStatus(parsed)) {
+      await markOrderPaidInDatabase(
+        orderId,
+        createServiceRoleClient() ?? auth.adminClient
+      );
+      return {
+        status: 200,
+        body: {
+          configured: true,
+          alreadyPaid: true,
+          payment: null,
+        },
       };
     }
 
@@ -394,48 +438,64 @@ export async function handleCheckTemanQrisStatus(
     };
   }
 
-  try {
-    const response = await fetch(
-      `${baseUrl}/api/payment-gateway/payments/${encodeURIComponent(orderId)}`,
-      {
+  const statusCheck = await fetchTemanQrisPaymentStatus(baseUrl, apiKey, orderId);
+  if (statusCheck.paid) {
+    await markOrderPaidInDatabase(
+      orderId,
+      createServiceRoleClient() ?? auth.adminClient
+    );
+  }
+
+  return {
+    status: 200,
+    body: {
+      paid: statusCheck.paid,
+      status: statusCheck.paid ? 'Lunas' : 'Menunggu Pembayaran',
+      orderId,
+      source: 'temanqris-api',
+    },
+  };
+}
+
+async function fetchTemanQrisPaymentStatus(
+  baseUrl: string,
+  apiKey: string,
+  orderId: string
+): Promise<{ ok: boolean; paid: boolean }> {
+  const encodedId = encodeURIComponent(orderId);
+  const endpoints = isSandboxApiKey(apiKey)
+    ? [
+        `${baseUrl}/api/payment-gateway/payments/${encodedId}`,
+        `${baseUrl}/api/payment-gateway/sandbox/payments/${encodedId}`,
+      ]
+    : [`${baseUrl}/api/payment-gateway/payments/${encodedId}`];
+
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
         method: 'GET',
         headers: {
+          Accept: 'application/json',
+          'User-Agent': 'KopiDSHYT-POS/1.0',
           'X-API-Key': apiKey,
         },
+      });
+
+      if (!response.ok) {
+        continue;
       }
-    );
 
-    if (!response.ok) {
+      const parsed = (await response.json().catch(() => null)) as unknown;
       return {
-        status: 200,
-        body: { paid: false, status: 'Menunggu Pembayaran', orderId },
+        ok: true,
+        paid: isTemanQrisPaidStatus(parsed),
       };
+    } catch {
+      continue;
     }
-
-    const parsed = (await response.json()) as unknown;
-    const paid = isTemanQrisPaidStatus(parsed);
-    if (paid) {
-      await markOrderPaidInDatabase(
-        orderId,
-        createServiceRoleClient() ?? auth.adminClient
-      );
-    }
-
-    return {
-      status: 200,
-      body: {
-        paid,
-        status: paid ? 'Lunas' : 'Menunggu Pembayaran',
-        orderId,
-        source: 'temanqris-api',
-      },
-    };
-  } catch {
-    return {
-      status: 200,
-      body: { paid: false, status: 'Menunggu Pembayaran', orderId },
-    };
   }
+
+  return { ok: false, paid: false };
 }
 
 export async function handleSandboxSimulateTemanQris(
@@ -475,14 +535,29 @@ export async function handleSandboxSimulateTemanQris(
       {
         method: 'POST',
         headers: {
+          Accept: 'application/json',
           'Content-Type': 'application/json',
+          'User-Agent': 'KopiDSHYT-POS/1.0',
           'X-API-Key': apiKey,
         },
+        body: JSON.stringify(buildSandboxSimulatePayload('paid')),
       }
     );
 
     const parsed = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
+      const existingCheck = await fetchTemanQrisPaymentStatus(baseUrl, apiKey, orderId);
+      if (existingCheck.paid) {
+        await markOrderPaidInDatabase(
+          orderId,
+          createServiceRoleClient() ?? auth.adminClient
+        );
+        return {
+          status: 200,
+          body: { paid: true, orderId, simulated: true },
+        };
+      }
+
       const msg =
         typeof parsed.error === 'string'
           ? parsed.error

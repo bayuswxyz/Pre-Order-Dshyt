@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import {
+  buildSandboxSimulatePayload,
   buildTemanQrisCreatePayload,
   extractWebhookEventData,
   isSandboxApiKey,
@@ -127,4 +128,33 @@ test('isTemanQrisPaidStatus and extractWebhookEventData parse confirmed events a
   assert.equal(extracted.orderId, 'DSHYT-261205-009');
   assert.equal(extracted.totalAmount, 15042);
   assert.equal(extracted.mode, 'live');
+});
+
+test('isTemanQrisPaidStatus detects nested payment_link and payment_attempt paid statuses and sandbox simulate payload sends result', () => {
+  assert.deepEqual(buildSandboxSimulatePayload(), { result: 'paid' });
+  assert.deepEqual(buildSandboxSimulatePayload('late_paid'), { result: 'late_paid' });
+
+  assert.equal(
+    isTemanQrisPaidStatus({
+      payment_link: { orderId: 'DSHYT-1', status: 'paid' },
+      payment_attempt: { status: 'pending' },
+    }),
+    true
+  );
+  assert.equal(
+    isTemanQrisPaidStatus({
+      data: {
+        payment_link: { status: 'pending' },
+        payment_attempt: { status: 'confirmed' },
+      },
+    }),
+    true
+  );
+  assert.equal(
+    isTemanQrisPaidStatus({
+      payment_link: { status: 'pending' },
+      payment_attempt: { status: 'expired' },
+    }),
+    false
+  );
 });

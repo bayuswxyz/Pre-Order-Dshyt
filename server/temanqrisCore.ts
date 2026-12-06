@@ -168,30 +168,60 @@ export function normalizeTemanQrisPaymentResponse(
   };
 }
 
+export function buildSandboxSimulatePayload(
+  result: 'paid' | 'expired' | 'late_paid' = 'paid'
+): { result: 'paid' | 'expired' | 'late_paid' } {
+  return { result };
+}
+
 export function isTemanQrisPaidStatus(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object') return false;
   const obj = raw as Record<string, unknown>;
-  const data = (
-    typeof obj.data === 'object' && obj.data !== null
-      ? obj.data
-      : typeof obj.payment === 'object' && obj.payment !== null
-        ? obj.payment
-        : obj
-  ) as Record<string, unknown>;
 
   const event = String(obj.event ?? '').toLowerCase().trim();
   if (event === 'payment.confirmed' || event === 'payment.paid' || event === 'payment.completed') {
     return true;
   }
 
-  const status = String(data.status ?? obj.status ?? '').toUpperCase().trim();
-  return (
-    status === 'COMPLETED' ||
-    status === 'CONFIRMED' ||
-    status === 'PAID' ||
-    status === 'SETTLED' ||
-    status === 'SUCCESS'
-  );
+  const dataObj =
+    typeof obj.data === 'object' && obj.data !== null
+      ? (obj.data as Record<string, unknown>)
+      : null;
+
+  const candidates: Array<Record<string, unknown>> = [obj];
+  for (const nested of [
+    dataObj,
+    obj.payment,
+    obj.payment_link,
+    obj.payment_attempt,
+    dataObj?.payment,
+    dataObj?.payment_link,
+    dataObj?.payment_attempt,
+  ]) {
+    if (nested && typeof nested === 'object') {
+      candidates.push(nested as Record<string, unknown>);
+    }
+  }
+
+  const paidStatuses = new Set(['COMPLETED', 'CONFIRMED', 'PAID', 'SETTLED', 'SUCCESS']);
+  for (const candidate of candidates) {
+    if (
+      candidate.paid === true ||
+      candidate.is_paid === true ||
+      candidate.confirmed === true
+    ) {
+      return true;
+    }
+
+    for (const key of ['status', 'payment_status', 'state', 'result'] as const) {
+      const value = String(candidate[key] ?? '').toUpperCase().trim();
+      if (value && paidStatuses.has(value)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 export function verifyTemanQrisWebhookSignature(

@@ -1,5 +1,9 @@
 import QRCode from 'qrcode';
 import type { AdminOrder } from '../types';
+import {
+  formatTemanQrisClientHttpError,
+  parseTemanQrisJsonSafe,
+} from './temanqrisError';
 
 export interface CashierTemanQrisPayment {
   orderId: string;
@@ -73,7 +77,7 @@ export async function createKasirTemanQrisPayment(
     'Content-Type': 'application/json',
   };
   if (options.accessToken) {
-    headers.Authorization = `Bearer ${options.accessToken}`;
+    headers['X-Supabase-Token'] = options.accessToken;
   }
 
   const res = await fetch('/api/payments/temanqris/create', {
@@ -82,11 +86,14 @@ export async function createKasirTemanQrisPayment(
     body: JSON.stringify({ orderId: order.kodeReferensi }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as {
+  const rawText = await res.text();
+  const data = parseTemanQrisJsonSafe(rawText) as {
     configured?: boolean;
     alreadyPaid?: boolean;
     payment?: CashierTemanQrisPayment | null;
     error?: string;
+    message?: string;
+    detail?: string;
   };
 
   if (data.configured === false) {
@@ -96,7 +103,14 @@ export async function createKasirTemanQrisPayment(
   }
 
   if (!res.ok) {
-    throw new Error(data.error || `Gagal membuat tagihan QRIS (HTTP ${res.status}).`);
+    throw new Error(
+      formatTemanQrisClientHttpError(
+        res.status,
+        rawText,
+        data,
+        'Gagal membuat tagihan QRIS'
+      )
+    );
   }
 
   if (data.alreadyPaid || !data.payment) {
@@ -128,7 +142,7 @@ export async function checkKasirTemanQrisStatus(
 
   const headers: Record<string, string> = {};
   if (options.accessToken) {
-    headers.Authorization = `Bearer ${options.accessToken}`;
+    headers['X-Supabase-Token'] = options.accessToken;
   }
 
   const res = await fetch(
@@ -162,7 +176,7 @@ export async function simulateSandboxTemanQrisPayment(
     'Content-Type': 'application/json',
   };
   if (options.accessToken) {
-    headers.Authorization = `Bearer ${options.accessToken}`;
+    headers['X-Supabase-Token'] = options.accessToken;
   }
 
   const res = await fetch('/api/payments/temanqris/sandbox-simulate', {
@@ -171,12 +185,22 @@ export async function simulateSandboxTemanQrisPayment(
     body: JSON.stringify({ orderId }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as {
+  const rawText = await res.text();
+  const data = parseTemanQrisJsonSafe(rawText) as {
     paid?: boolean;
     error?: string;
+    message?: string;
+    detail?: string;
   };
   if (!res.ok) {
-    throw new Error(data.error || 'Gagal menjalankan simulasi pembayaran Sandbox.');
+    throw new Error(
+      formatTemanQrisClientHttpError(
+        res.status,
+        rawText,
+        data,
+        'Gagal menjalankan simulasi pembayaran Sandbox'
+      )
+    );
   }
 
   return { paid: Boolean(data.paid) };

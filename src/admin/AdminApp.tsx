@@ -98,6 +98,17 @@ export default function AdminApp({ onNavigateToStorefront }: AdminAppProps) {
 
   // Check Supabase auth session & first-admin registration status when configured
   useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1') &&
+      new URLSearchParams(window.location.search).get('demo') === '1'
+    ) {
+      handleEnterDemoMode();
+      setAuthChecked(true);
+      return;
+    }
+
     if (!supabaseReady) {
       setAuthChecked(true);
       return;
