@@ -20,10 +20,10 @@ import type {
 } from '../types';
 import {
   ADMIN_ORDER_STATUSES,
+  buildWhatsappReceiptUrl,
   computeSalesKpi,
   formatIDR,
   formatWIB,
-  sanitizeWhatsappLink,
 } from '../utils/adminLedger';
 
 interface SalesLogViewProps {
@@ -304,10 +304,7 @@ export function SalesLogView({
             </thead>
             <tbody className="divide-y divide-[#EFEAE2]">
               {filteredOrders.map((order) => {
-                const waUrl = sanitizeWhatsappLink(
-                  order.whatsapp,
-                  `Halo ${order.nama}, ini dari Kopi D'SHYT terkait pesanan ${order.kodeReferensi}.`
-                );
+                const waUrl = buildWhatsappReceiptUrl(order);
                 const isBusy = busyOrderId === order.id;
 
                 return (

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWhatsappReceiptMessage,
+  buildWhatsappReceiptUrl,
   calculateOrderFinancials,
   computeCashflowWithBalance,
   computeProductBreakdown,
@@ -148,4 +150,37 @@ test('sanitizeWhatsappLink formats Indonesian local 08xx numbers to wa.me/628xx'
     'https://wa.me/6281234567890'
   );
   assert.equal(sanitizeWhatsappLink('invalid'), '');
+});
+
+test('buildWhatsappReceiptMessage and buildWhatsappReceiptUrl format full digital receipt link', () => {
+  const order = makeOrder({
+    kodeReferensi: 'DSHYT-261206-010',
+    nama: 'Raka Pratama',
+    whatsapp: '0812-9988-7766',
+    shippingFee: 3000,
+    discount: 2000,
+    totalNumeric: 55000,
+    statusPembayaran: 'Lunas',
+    statusPesanan: 'Siap / Diantar',
+    invoiceNote: 'Silakan ambil di booth utama.',
+  });
+
+  const text = buildWhatsappReceiptMessage(order);
+  assert.match(text, /DSHYT-261206-010/);
+  assert.match(text, /Raka Pratama/);
+  assert.match(text, /2x Coffee Milk D'SHYT/);
+  assert.match(text, /Ongkir: Rp 3\.000/);
+  assert.match(text, /Diskon: -Rp 2\.000/);
+  assert.match(text, /Total Bayar: Rp 55\.000/);
+  assert.match(text, /QR \(LUNAS\)/);
+  assert.match(text, /Silakan ambil di booth utama\./);
+
+  const url = buildWhatsappReceiptUrl(order);
+  assert.ok(url.startsWith('https://wa.me/6281299887766?text='));
+  assert.ok(decodeURIComponent(url).includes('DSHYT-261206-010'));
+
+  assert.equal(
+    buildWhatsappReceiptUrl(makeOrder({ whatsapp: '-' })),
+    ''
+  );
 });

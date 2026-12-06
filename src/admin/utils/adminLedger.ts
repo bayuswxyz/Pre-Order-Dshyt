@@ -435,6 +435,78 @@ export function sanitizeWhatsappLink(rawPhone: string, message?: string): string
   return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }
 
+export type WhatsappReceiptOrder = Pick<
+  AdminOrder,
+  | 'kodeReferensi'
+  | 'nama'
+  | 'whatsapp'
+  | 'createdAt'
+  | 'pesanan'
+  | 'items'
+  | 'itemsSubtotal'
+  | 'shippingFee'
+  | 'discount'
+  | 'totalNumeric'
+  | 'metodePembayaran'
+  | 'statusPembayaran'
+  | 'statusPesanan'
+  | 'pengiriman'
+  | 'alamat'
+  | 'catatan'
+  | 'invoiceNote'
+>;
+
+export function buildWhatsappReceiptMessage(order: WhatsappReceiptOrder): string {
+  const itemLines =
+    order.items.length > 0
+      ? order.items.map((item) => {
+          const opt = item.optionsSummary ? ` (${item.optionsSummary})` : '';
+          return `• ${item.qty}x ${item.name}${opt} — ${formatIDR(item.subtotal)}`;
+        })
+      : [`• ${order.pesanan}`];
+
+  const lines: string[] = [
+    "*NOTA DIGITAL — KOPI D'SHYT*",
+    `Kode: ${order.kodeReferensi}`,
+    `Waktu: ${formatWIB(order.createdAt)} WIB`,
+    `Pemesan: ${order.nama}`,
+    `Pengiriman: ${order.pengiriman}${order.alamat && order.alamat !== '-' ? ` (${order.alamat})` : ''}`,
+    '',
+    '*Detail Pesanan:*',
+    ...itemLines,
+    '',
+    `Subtotal: ${formatIDR(order.itemsSubtotal)}`,
+  ];
+
+  if (order.shippingFee > 0) {
+    lines.push(`Ongkir: ${formatIDR(order.shippingFee)}`);
+  }
+  if (order.discount > 0) {
+    lines.push(`Diskon: -${formatIDR(order.discount)}`);
+  }
+
+  lines.push(`*Total Bayar: ${formatIDR(order.totalNumeric)}*`);
+  lines.push(
+    `Pembayaran: ${order.metodePembayaran} (${order.statusPembayaran.toUpperCase()})`
+  );
+  lines.push(`Status: ${order.statusPesanan}`);
+
+  const noteText =
+    order.invoiceNote.trim() ||
+    (order.catatan && order.catatan !== '-' ? order.catatan.trim() : '');
+  if (noteText) {
+    lines.push('', `Catatan: ${noteText}`);
+  } else {
+    lines.push('', "Terima kasih sudah memesan di Kopi D'SHYT!");
+  }
+
+  return lines.join('\n');
+}
+
+export function buildWhatsappReceiptUrl(order: WhatsappReceiptOrder): string {
+  return sanitizeWhatsappLink(order.whatsapp, buildWhatsappReceiptMessage(order));
+}
+
 export function generateAdminOrderCode(existingOrders: AdminOrder[]): string {
   const now = new Date();
   const y = now.getFullYear().toString().slice(-2);

@@ -6,12 +6,17 @@ import {
   FileText,
   FlaskConical,
   Loader2,
+  MessageCircle,
   QrCode,
   RefreshCw,
   X,
 } from 'lucide-react';
 import type { AdminOrder } from '../types';
-import { formatIDR, formatWIB } from '../utils/adminLedger';
+import {
+  buildWhatsappReceiptUrl,
+  formatIDR,
+  formatWIB,
+} from '../utils/adminLedger';
 import {
   checkKasirTemanQrisStatus,
   createKasirTemanQrisPayment,
@@ -197,6 +202,10 @@ export function CashierQrModal({
     Boolean(payment) &&
     payment!.totalAmount > order.totalNumeric &&
     payment!.totalAmount !== order.totalNumeric;
+  const waReceiptUrl = buildWhatsappReceiptUrl({
+    ...order,
+    statusPembayaran: isPaid ? 'Lunas' : order.statusPembayaran,
+  });
 
   return (
     <div
@@ -300,6 +309,17 @@ export function CashierQrModal({
                       : 'Tandai Pesanan Selesai & Tutup'}
                   </span>
                 </button>
+                {waReceiptUrl && (
+                  <a
+                    href={waReceiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#15803D] bg-white px-4 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7]/50 transition-colors cursor-pointer"
+                  >
+                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                    <span>Kirim Nota ke WA Customer</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => {
